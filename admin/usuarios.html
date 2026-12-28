@@ -548,13 +548,16 @@
     });
 
     $('btn-importar').onclick = async () => {
-      if (!linhasParaImportar.length) return;
-      const n = linhasParaImportar.length;
+      // Copia: a importacao usa so a lista confirmada, mesmo que o arquivo mude.
+      const linhas = linhasParaImportar.slice();
+      if (!linhas.length) return;
+      const n = linhas.length;
       if (!(await confirmarAsync(
         `Criar ${n} usuário${n !== 1 ? 's' : ''}? As senhas provisorias estao na planilha — guarde-as antes de continuar.`,
         { textoOk: 'Importar' }
       ))) return;
 
+      $('arquivo-lote').disabled = true;
       $('preview-lote').classList.add('hidden');
       const progL  = $('progresso-lote');
       const txtProg = $('txt-progresso');
@@ -566,8 +569,8 @@
       const criados = [];
       const falhas  = [];
 
-      for (let i = 0; i < linhasParaImportar.length; i++) {
-        const u = linhasParaImportar[i];
+      for (let i = 0; i < linhas.length; i++) {
+        const u = linhas[i];
         txtProg.textContent = `Criando ${i + 1} de ${n}: ${u.email}…`;
         barra.value = i;
 
@@ -593,6 +596,7 @@
 
       progL.classList.add('hidden');
       $('arquivo-lote').value = '';
+      $('arquivo-lote').disabled = false;
       linhasParaImportar = [];
 
       const res = $('resultado-lote');
@@ -798,8 +802,9 @@
     });
 
     $('btn-google-importar').onclick = async () => {
-      if (!googleLinhasParaImportar.length) return;
-      const n = googleLinhasParaImportar.length;
+      const linhas = googleLinhasParaImportar.slice();   // so a lista confirmada
+      if (!linhas.length) return;
+      const n = linhas.length;
       if (!(await confirmarAsync(
         `Adicionar ${n} convite${n !== 1 ? 's' : ''} Google?`,
         { textoOk: 'Adicionar' }
@@ -808,10 +813,11 @@
       const btn = $('btn-google-importar');
       btn.disabled = true;
       btn.textContent = 'Salvando...';
+      $('arquivo-google').disabled = true;
 
       let criados = 0;
       const falhas = [];
-      for (const l of googleLinhasParaImportar) {
+      for (const l of linhas) {
         try {
           await setDoc(doc(db, 'pendentes', l.email), {
             nome: l.nome, email: l.email, papel: l.papel, criadoEm: new Date(),
@@ -823,6 +829,7 @@
       }
 
       $('arquivo-google').value = '';
+      $('arquivo-google').disabled = false;
       $('preview-google-lote').classList.add('hidden');
       googleLinhasParaImportar = [];
       btn.disabled = false;
