@@ -238,6 +238,9 @@
     let filtro = 'todos';
     let termoBusca = '';
     let conviteAberto = null;
+    // Ids com gravacao aguardando o servidor. A trava e por convite: um
+    // check-in lento nao pode bloquear o proximo da fila.
+    const pendentes = new Set();
 
     function normaliza(s) {
       return String(s || '').toLowerCase()
@@ -290,10 +293,19 @@
       });
     }
 
+    const rotulo = c => semNome(c) ? `convite ${c.numero}` : `${c.nome} (convite ${c.numero})`;
+
+    function atualizarBotoes() {
+      const ocupado = !!conviteAberto && pendentes.has(conviteAberto.id);
+      $('btn-marcar').disabled = ocupado;
+      $('btn-desfazer').disabled = ocupado;
+    }
+
     function abrirModal(id) {
       const c = convites.find(x => x.id === id);
       if (!c) return;
       conviteAberto = c;
+      atualizarBotoes();
       $('m-nome').textContent = semNome(c) ? `Convite ${c.numero} (sem nome)` : c.nome;
       $('m-nome-input').value = '';
       $('m-nome-box').classList.toggle('hidden', !semNome(c) || c.presente);
@@ -333,6 +345,7 @@
       // Captura o id no início — o onSnapshot reescreve `convites` quando o
       // doc atualiza, e queremos garantir o id do convite que o usuário viu.
       const conviteId = conviteAberto.id;
+      const conviteRotulo = rotulo(conviteAberto);
       const dados = {
         presente: true,
         checkInEm: serverTimestamp(),
@@ -344,16 +357,18 @@
         const nomeDigitado = $('m-nome-input').value.trim();
         if (nomeDigitado) dados.nome = nomeDigitado;
       }
-      $('btn-marcar').disabled = true;
+      pendentes.add(conviteId);
+      atualizarBotoes();
       try {
         await updateDoc(doc(db, 'convites_antecipados', conviteId), dados);
-        fecharModal();
+        if (conviteAberto?.id === conviteId) fecharModal();
       } catch (err) {
         // Sem catch o operador veria o botão voltar ao normal sem mensagem
         // — em evento de campo isso passa por "registrado" quando não foi.
-        alert(`Erro ao registrar entrada: ${err.message}. Tente de novo.`);
+        alert(`Erro ao registrar entrada de ${conviteRotulo}: ${err.message}. Tente de novo.`);
       } finally {
-        $('btn-marcar').disabled = false;
+        pendentes.delete(conviteId);
+        atualizarBotoes();
       }
     };
 
@@ -361,19 +376,22 @@
       if (!conviteAberto) return;
       const conviteId = conviteAberto.id;
       const conviteNome = conviteAberto.nome;
+      const conviteRotulo = rotulo(conviteAberto);
       if (!(await confirmarAsync(`Desfazer entrada de ${conviteNome}?`, { destrutivo: true, textoOk: 'Desfazer' }))) return;
-      $('btn-desfazer').disabled = true;
+      pendentes.add(conviteId);
+      atualizarBotoes();
       try {
         await updateDoc(doc(db, 'convites_antecipados', conviteId), {
           presente: false,
           checkInEm: null,
           checkInPor: null,
         });
-        fecharModal();
+        if (conviteAberto?.id === conviteId) fecharModal();
       } catch (err) {
-        alert(`Erro ao desfazer entrada: ${err.message}. Tente de novo.`);
+        alert(`Erro ao desfazer entrada de ${conviteRotulo}: ${err.message}. Tente de novo.`);
       } finally {
-        $('btn-desfazer').disabled = false;
+        pendentes.delete(conviteId);
+        atualizarBotoes();
       }
     };
 
