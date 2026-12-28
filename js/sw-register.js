@@ -21,6 +21,9 @@
 // transacao esta em andamento (window.pdvOcupado), espera ela terminar antes
 // de recarregar. Carrinho/valores ja ficam salvos em localStorage.
 if ('serviceWorker' in navigator) {
+  // Na primeira visita o SW assume uma pagina que ja veio nova da rede: nao ha
+  // versao antiga pra trocar, entao esse primeiro controllerchange e ignorado.
+  let controlada = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('/sw.js');
   let refreshing = false;
   const ocupado = () => { try { return !!(window.pdvOcupado && window.pdvOcupado()); } catch { return false; } };
@@ -29,6 +32,7 @@ if ('serviceWorker' in navigator) {
     location.reload();
   };
   navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!controlada) { controlada = true; return; }
     if (refreshing) return;
     refreshing = true;
     recarregarQuandoOcioso();
