@@ -453,7 +453,7 @@
             <td>${e.clientes}</td>
             <td>${fmtBRL(e.despesas)}</td>
             <td class="${lucroCls}">${fmtBRL(e.lucro)}</td>
-            <td>${e.topProduto}</td>
+            <td>${esc(e.topProduto)}</td>
           </tr>`;
       }).join('');
     })();
