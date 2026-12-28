@@ -622,7 +622,7 @@
             total += d.data().total || 0;
             (d.data().itens || []).forEach(item => {
               totalItens += item.qtd || 0;
-              if (item.id) _vendasProdMap[item.id] = (_vendasProdMap[item.id] || 0) + (item.qtd || 0);
+              if (item.produtoId) _vendasProdMap[item.produtoId] = (_vendasProdMap[item.produtoId] || 0) + (item.qtd || 0);
             });
           });
 
