@@ -94,10 +94,12 @@
     }
 
     async function carregarEventos() {
-      const snap = await getDocs(query(collection(db, 'eventos'), orderBy('criadoEm', 'desc')));
+      const [snap, cfg] = await Promise.all([
+        getDocs(query(collection(db, 'eventos'), orderBy('criadoEm', 'desc'))),
+        getDoc(doc(db, 'config', 'eventoAtivo'))
+      ]);
       const sel = $('seletor-evento');
       sel.innerHTML = snap.docs.map(d => `<option value="${esc(d.id)}">${esc(d.data().nome)}${d.data().status === 'ativo' ? ' (ativo)' : ''}</option>`).join('');
-      const cfg = await getDoc(doc(db, 'config', 'eventoAtivo'));
       const ativoId = cfg.exists() ? cfg.data().id : null;
       if (ativoId && snap.docs.find(d => d.id === ativoId)) sel.value = ativoId;
       else if (snap.docs.length > 0) sel.value = snap.docs[0].id;

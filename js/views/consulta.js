@@ -46,7 +46,7 @@ export async function montar(container, ctx) {
   }
 
   async function carregarHistorico() {
-    const evento = await ctx.getEvento();
+    const evento = await eventoPromise;
     const eventoId = evento?.id ?? null;
     const q = (col, campo) => getDocs(query(collection(db, col), where(campo, '==', clienteId), where('eventoId', '==', eventoId), orderBy('criadoEm', 'desc'), limit(30)));
     const comTransf = !!ctx.opcoes?.transferencias;   // caixa mostra transferencias tambem
@@ -115,6 +115,10 @@ export async function montar(container, ctx) {
     $('historico').classList.remove('hidden');
     renderIcons(container);
   }
+
+  // Ja dispara a leitura do evento, sem esperar: so o historico depende dela, o
+  // saldo nao. getEvento nunca rejeita (erro vira null).
+  const eventoPromise = ctx.getEvento();
 
   try {
     const snap = await getDoc(doc(db, 'clientes', clienteId));
