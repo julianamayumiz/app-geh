@@ -1,9 +1,21 @@
-const CACHE = 'app-geh-v24';
+const CACHE = 'app-geh-v25';
 const ARQUIVOS = [
   '/',
   '/index.html',
   '/404.html',
   '/css/style.css',
+  // Modulos compartilhados por quase todas as telas. Se um arquivo daqui for
+  // renomeado ou removido, atualizar a lista: um 404 impede a atualizacao do app.
+  '/js/firebase-config.js',
+  '/js/auth-guard.js',
+  '/js/ui.js',
+  '/js/helpers.js',
+  '/js/icons.js',
+  '/js/scanner.js',
+  '/js/install-banner.js',
+  '/js/shortcuts.js',
+  '/js/sw-register.js',
+  '/admin/_nav.js',
   '/js/vendor/html5-qrcode.min.js',
   '/operador/index.html',
   '/operador/pdv.html',
@@ -41,7 +53,11 @@ const ARQUIVOS = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)));
+  // no-cache: confere cada arquivo no servidor, pra versao nova nao nascer com
+  // HTML/CSS velho vindo do cache HTTP do navegador.
+  e.waitUntil(caches.open(CACHE).then(c =>
+    c.addAll(ARQUIVOS.map(u => new Request(u, { cache: 'no-cache' })))
+  ));
   self.skipWaiting();
 });
 
