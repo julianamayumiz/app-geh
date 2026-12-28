@@ -97,9 +97,9 @@ async function vender(cx, produtos, clienteId, evento, itens) {
     const clienteRef = doc(cx.db, 'clientes', clienteId);
     const vendaRef = doc(cx.db, 'vendas', idVenda);
     const prodRefs = itens.map(i => doc(cx.db, 'produtos', i.produto.id));
-    const clienteSnap = await tx.get(clienteRef);
-    const vendaSnap = await tx.get(vendaRef);
-    const prodSnaps = await Promise.all(prodRefs.map(r => tx.get(r)));
+    const [clienteSnap, vendaSnap, ...prodSnaps] = await Promise.all(
+      [clienteRef, vendaRef, ...prodRefs].map(r => tx.get(r))
+    );
     lidos = 2 + prodRefs.length;
     const saldoAtual = clienteSnap.data().saldo || 0;
     if (vendaSnap.exists()) return;
@@ -132,8 +132,7 @@ async function recarregar(cx, clienteId, evento, valor) {
   await runTransaction(cx.db, async (tx) => {
     const ref = doc(cx.db, 'clientes', clienteId);
     const movRef = doc(cx.db, 'movimentacoes_saldo', idMov);
-    const snap = await tx.get(ref);
-    const movSnap = await tx.get(movRef);
+    const [snap, movSnap] = await Promise.all([tx.get(ref), tx.get(movRef)]);
     if (!snap.exists()) throw new Error('Cliente nao encontrado');
     if (movSnap.exists()) return;
     tx.update(ref, { saldo: (snap.data().saldo || 0) + valor });
