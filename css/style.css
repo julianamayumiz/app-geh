@@ -1,6 +1,8 @@
 /* ===== Fontes =====
-   Inter — sans-serif neutra, usada em todo o app (corpo, títulos e números). */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+   Inter — sans-serif neutra, usada em todo o app (corpo, títulos e números).
+   Carregada pelo js/sw-register.js sem bloquear a primeira pintura. Não usar
+   @import aqui: ele segura a tela até o Google Fonts responder. Página que
+   não carrega o sw-register.js precisa do próprio <link> (ex: 404.html). */
 
 /* ===== Paleta Grupo Escoteiro Hokkaido ===== */
 :root {

@@ -271,7 +271,10 @@ export function requireAuth({ papel } = {}) {
         // Revalida em background com refresh forçado (chamada ao Auth,
         // não ao Firestore — sem custo de leitura) pra detectar
         // desativação/troca de papel dentro da mesma sessão.
-        carregarPerfil(user, { forcarRefresh: true }).then(fresco => {
+        // Sem user.reload() aqui: o Auth já recarrega o usuário persistido
+        // antes do primeiro onAuthStateChanged, e cada chamada dessas faz o
+        // Firestore reiniciar os streams com os dados da página carregando.
+        user.getIdTokenResult(true).then(t => perfilDoToken(user, t.claims)).then(fresco => {
           if (!fresco || fresco.ativo === false || !papelOk(fresco, papel)) {
             signOut(auth);
             window.location.href = loginUrl() + '?erro=sem-acesso';

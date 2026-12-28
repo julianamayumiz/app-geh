@@ -129,7 +129,7 @@
   <script type="module" src="../js/icons.js"></script>
   <script type="module">
     import {
-      db, collection, doc, getDoc, runTransaction, addDoc, serverTimestamp, auth, signOut
+      db, collection, doc, getDoc, runTransaction, serverTimestamp, auth, signOut
     } from "../js/firebase-config.js";
     import { renderIcons } from "../js/icons.js";
     import { requireAuth } from "../js/auth-guard.js";
@@ -153,6 +153,11 @@
     let categorias = [];
     let categoriaEscolhida = null;
     let pgtoEscolhido = null;
+    let processando = false;
+    // ID da venda em andamento. Sobrevive a qualquer erro (mesmo com o form
+    // editado) e so e limpo quando sabemos que a venda foi gravada: assim
+    // confirmar de novo nunca duplica venda nem baixa de estoque.
+    let vendaId = null;
 
     async function carregar() {
       const cfg = await getDoc(doc(db, 'config', 'eventoAtivo'));
@@ -178,7 +183,7 @@
         const esgotada = c.qtdPorta != null && c.qtdPorta <= 0;
         const baixo = c.qtdPorta != null && c.qtdPorta > 0 && c.qtdPorta <= 5;
         return `
-          <button class="cat-btn ${esgotada ? 'esgotada' : ''}" data-cat="${c.id}" ${esgotada ? 'disabled' : ''}>
+          <button class="cat-btn ${esgotada ? 'esgotada' : ''} ${c.id === categoriaEscolhida ? 'selecionada' : ''}" data-cat="${c.id}" ${esgotada ? 'disabled' : ''}>
             <div class="nome">${esc(c.nome)}</div>
             <div class="preco">${fmtBRL(c.precoPorta)}</div>
             <div class="estoque ${baixo ? 'baixo' : ''}">${c.qtdPorta != null ? `Estoque porta: ${c.qtdPorta}` : 'Estoque livre'}</div>
@@ -220,7 +225,7 @@
 
     function atualizarBtn() {
       const ok = categoriaEscolhida && pgtoEscolhido && $('conv-nome').value.trim().length >= 2;
-      $('btn-confirmar').disabled = !ok;
+      $('btn-confirmar').disabled = processando || !ok;
     }
 
     function showToast(msg) {
@@ -241,11 +246,16 @@
     }
 
     $('btn-confirmar').onclick = async () => {
+      if (processando) return;
       const cat = categorias.find(c => c.id === categoriaEscolhida);
       if (!cat) return;
       const nome = $('conv-nome').value.trim();
       const total = cat.precoPorta || 0;
+      const pgto = pgtoEscolhido;
+      const idVenda = vendaId || (vendaId = doc(collection(db, 'vendas_porta')).id);
 
+      processando = true;
+      aviso.className = 'alert hidden';
       $('btn-confirmar').disabled = true;
       $('btn-confirmar').textContent = 'Processando…';
 
@@ -254,13 +264,25 @@
         $('btn-confirmar').textContent = 'Conexão lenta — aguardando servidor…';
       }, 5000);
 
+      // Preenchidos pela ultima tentativa da transacao.
+      let vendaSalva;      // undefined = nao leu; null = nao existia; objeto = ja gravada
+      let listaFinal = [];
+
       try {
-        // Transação: decrementa qtdPorta atomicamente (se houver controle de estoque)
+        // Transação única: baixa qtdPorta (se houver controle de estoque) e
+        // registra a venda, já com check-in. Ou grava tudo, ou nada.
         const evRef = doc(db, 'eventos', eventoAtivoId);
+        const vendaRef = doc(db, 'vendas_porta', idVenda);
         await runTransaction(db, async (tx) => {
-          const evSnap = await tx.get(evRef);
+          vendaSalva = undefined;
+          const [evSnap, vendaSnap] = await Promise.all([tx.get(evRef), tx.get(vendaRef)]);
+          vendaSalva = vendaSnap.exists() ? vendaSnap.data() : null;
+          const lista = (evSnap.data()?.categoriasIngresso || []).slice();
+          listaFinal = lista;
+          // Idempotencia: uma tentativa anterior ja gravou a venda.
+          if (vendaSalva) return;
+
           if (!evSnap.exists()) throw new Error('Evento não encontrado');
-          const lista = (evSnap.data().categoriasIngresso || []).slice();
           const idx = lista.findIndex(x => x.id === cat.id);
           if (idx < 0) throw new Error('Categoria não existe mais');
           const c = { ...lista[idx] };
@@ -270,31 +292,41 @@
             lista[idx] = c;
             tx.update(evRef, { categoriasIngresso: lista });
           }
-        });
-
-        // Registra a venda na porta (já com check-in)
-        const vendaRef = await addDoc(collection(db, 'vendas_porta'), {
-          eventoId: eventoAtivoId,
-          categoriaId: cat.id,
-          categoriaNome: cat.nome,
-          preco: total,
-          formaPagamento: pgtoEscolhido,
-          nomeConvidado: nome,
-          presente: true,
-          checkInEm: serverTimestamp(),
-          checkInPor: perfil.nome || perfil.email || 'recepção',
-          criadoEm: serverTimestamp(),
+          tx.set(vendaRef, {
+            eventoId: eventoAtivoId,
+            categoriaId: cat.id,
+            categoriaNome: cat.nome,
+            preco: total,
+            formaPagamento: pgto,
+            nomeConvidado: nome,
+            presente: true,
+            checkInEm: serverTimestamp(),
+            checkInPor: perfil.nome || perfil.email || 'recepção',
+            criadoEm: serverTimestamp(),
+          });
         });
 
         clearTimeout(timerLento);
 
-        // Recarrega categorias pra atualizar contador na UI
-        const ev = await getDoc(evRef);
-        categorias = ((ev.data().categoriasIngresso) || []).filter(c => c.precoPorta != null);
+        // Contador da UI sai da propria transacao, sem reler o evento
+        categorias = listaFinal.filter(c => c.precoPorta != null);
         renderCategorias();
-        resetForm();
-        const idCurto = (vendaRef.id || '').slice(-6).toUpperCase();
-        showToast(`✓ Venda #${idCurto} — ${nome} (${fmtBRL(total)} ${pgtoEscolhido})`);
+        const outraVenda = vendaSalva && (vendaSalva.nomeConvidado !== nome
+                        || vendaSalva.categoriaId !== cat.id
+                        || vendaSalva.preco !== total
+                        || vendaSalva.formaPagamento !== pgto);
+        if (outraVenda) {
+          // O form foi editado depois de um erro, mas a tentativa anterior
+          // tinha sido gravada. Os dados novos continuam na tela, sem gravar.
+          if (!categorias.some(c => c.id === categoriaEscolhida)) categoriaEscolhida = null;
+          atualizarTotal();
+          aviso.textContent = `A venda ANTERIOR já estava registrada: ${vendaSalva.nomeConvidado} (${fmtBRL(vendaSalva.preco)} ${vendaSalva.formaPagamento}). A venda que está na tela ainda NÃO foi registrada — confira e, se for outra venda, clique Confirmar.`;
+          aviso.className = 'alert alert-warning';
+        } else {
+          resetForm();
+          showToast(`✓ Venda #${idVenda.slice(-6).toUpperCase()} — ${nome} (${fmtBRL(total)} ${pgto})`);
+        }
+        vendaId = null;
       } catch (err) {
         clearTimeout(timerLento);
         const eContencao = err.code === 'failed-precondition'
@@ -303,15 +335,18 @@
         let msg;
         if ((err.message || '').includes('esgotado')) {
           msg = err.message + '. Atualize a tela e tente outra categoria.';
-        } else if (eContencao) {
+        } else if (eContencao && vendaSalva === null) {
           msg = 'Conflito com outra venda simultânea. A entrada NÃO foi registrada — clique Confirmar de novo.';
-        } else {
+        } else if (!err.code || err.code === 'permission-denied') {
           msg = `Erro: ${err.message}. Tente de novo.`;
+        } else {
+          msg = `Sem confirmação do servidor (${err.message}). Pode clicar Confirmar de novo: se a venda já tiver sido registrada, ela NÃO será duplicada.`;
         }
         aviso.textContent = msg;
         aviso.className = 'alert alert-danger';
-        $('btn-confirmar').disabled = false;
       }
+      processando = false;
+      atualizarBtn();
       $('btn-confirmar').textContent = 'Confirmar venda e liberar entrada';
     };
 

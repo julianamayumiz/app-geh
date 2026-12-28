@@ -480,6 +480,7 @@
     }
 
     let unsubProdutos, unsubRecargas, unsubConvites, unsubVendas;
+    let timerRefreshClientes = null;
 
     // ── Init ──────────────────────────────────────────────────────────
     (async function init() {
@@ -532,13 +533,19 @@
       });
 
       // Agrega totais de clientes via query pontual (evita listener global sobre todos os clientes)
+      let seqClientes = 0;            // numero da ultima chamada iniciada
+      let seqClientesAplicada = 0;    // numero da ultima chamada mostrada na tela
       async function refreshClientes() {
+        const seq = ++seqClientes;
         try {
           const colRef = collection(db, 'clientes');
           const [totais, semSaldoSnap] = await Promise.all([
             getAggregateFromServer(colRef, { totalSaldo: sum('saldo'), numClientes: count() }),
             getAggregateFromServer(query(colRef, where('saldo', '<=', 0)), { num: count() }),
           ]);
+          // Resposta fora de ordem: ja tem uma mais nova na tela
+          if (seq <= seqClientesAplicada) return;
+          seqClientesAplicada = seq;
           const { totalSaldo, numClientes } = totais.data();
           const semSaldoNum = semSaldoSnap.data().num;
           $('saldo-circulacao').textContent = fmtBRL(totalSaldo || 0);
@@ -550,11 +557,32 @@
           }
         } catch (err) {
           console.error('[dashboard] refreshClientes erro:', err);
+          if (seq <= seqClientesAplicada) return;
+          seqClientesAplicada = seq;
           $('saldo-circulacao').textContent = '—';
           $('num-clientes').textContent = '—';
         }
       }
-      refreshClientes();
+
+      // Agrupa rajadas: no maximo 1 refresh a cada 10s. O timer no fim da
+      // janela garante que a ultima mudanca sempre aparece.
+      const INTERVALO_CLIENTES_MS = 10000;
+      let ultimoRefreshClientes = -Infinity;
+      function agendarRefreshClientes() {
+        if (timerRefreshClientes !== null) return;
+        const espera = ultimoRefreshClientes + INTERVALO_CLIENTES_MS - performance.now();
+        if (espera > 0) {
+          timerRefreshClientes = setTimeout(() => {
+            timerRefreshClientes = null;
+            ultimoRefreshClientes = performance.now();
+            refreshClientes();
+          }, espera);
+          return;
+        }
+        ultimoRefreshClientes = performance.now();
+        refreshClientes();
+      }
+      agendarRefreshClientes();
 
       if (!eventoAtivo) {
         $('evento-label').textContent = 'Sem evento ativo';
@@ -588,7 +616,7 @@
           $('kpi-total-recarga').textContent  = fmtBRL(totalRecarga);
           $('kpi-num-recargas').textContent   = nRec;
           $('kpi-ticket-recarga').textContent = nRec ? fmtBRL(totalRecarga / nRec) : fmtBRL(0);
-          refreshClientes();
+          agendarRefreshClientes();
         },
         err => console.error('[dashboard] onSnapshot recargas erro:', err)
       );
@@ -668,7 +696,7 @@
           if (ultimaHoraEl) ultimaHoraEl.textContent = ultimaHora;
 
           atualizarGraficos(snap.docs);
-          refreshClientes();
+          agendarRefreshClientes();
         },
         err => {
           console.error('[dashboard] onSnapshot vendas erro:', err);
@@ -678,6 +706,7 @@
     })();
     window.addEventListener('pagehide', () => {
       [unsubProdutos, unsubRecargas, unsubConvites, unsubVendas].filter(Boolean).forEach(u => u());
+      clearTimeout(timerRefreshClientes);
     });
   </script>
 </body>

@@ -175,8 +175,7 @@ export async function montar(container, ctx) {
       await runTransaction(db, async (tx) => {
         const ref = doc(db, 'clientes', idAlvo);
         const movRef = doc(db, 'movimentacoes_saldo', idMov);
-        const snap = await tx.get(ref);
-        const movSnap = await tx.get(movRef);
+        const [snap, movSnap] = await Promise.all([tx.get(ref), tx.get(movRef)]);
         if (!snap.exists()) throw new Error('Cliente não encontrado');
         const saldo = snap.data().saldo || 0;
 

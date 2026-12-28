@@ -115,7 +115,7 @@
   <script type="module">
     import { montarNav } from "./_nav.js";
     import { fmtBRL, esc } from "../js/helpers.js";
-    import { db, collection, getDocs, query, where, orderBy } from "../js/firebase-config.js";
+    import { db, collection, getDocs, query, where, orderBy, getAggregateFromServer, sum } from "../js/firebase-config.js";
     import { renderIcons } from "../js/icons.js";
 
     montarNav('relatorio.html');
@@ -141,6 +141,19 @@
 
     $('sel-evento').onchange = carregar;
 
+    // Soma um campo no servidor, sem baixar a colecao. Se falhar devolve null
+    // (valor desconhecido): a tela mostra '—', nunca um R$ 0,00 falso.
+    async function somarNoServidor(colecao, campo) {
+      try {
+        const snap = await getAggregateFromServer(collection(db, colecao), { total: sum(campo) });
+        const { total } = snap.data();
+        return Number.isFinite(total) ? total : null;
+      } catch (err) {
+        console.error(`Falha ao somar ${colecao}.${campo}:`, err);
+        return null;
+      }
+    }
+
     async function carregar() {
       const eventoId = $('sel-evento').value;
       const vendasQuery = eventoId
@@ -153,10 +166,10 @@
         ? query(collection(db, 'ajustes_saldo'), where('eventoId', '==', eventoId))
         : collection(db, 'ajustes_saldo');
 
-      const [vendasSnap, comprasSnap, clientesSnap, movSnap, ajustesSnap] = await Promise.all([
+      const [vendasSnap, custo, saldoCirc, movSnap, ajustesSnap] = await Promise.all([
         getDocs(vendasQuery),
-        getDocs(collection(db, 'compras')),
-        getDocs(collection(db, 'clientes')),
+        somarNoServidor('compras', 'custoTotal'),
+        somarNoServidor('clientes', 'saldo'),
         getDocs(movQuery),
         getDocs(ajustesQuery)
       ]);
@@ -174,12 +187,6 @@
         });
       });
 
-      let custo = 0;
-      comprasSnap.forEach(d => custo += d.data().custoTotal || 0);
-
-      let saldoCirc = 0;
-      clientesSnap.forEach(d => saldoCirc += d.data().saldo || 0);
-
       const porForma = new Map();
       movSnap.forEach(d => {
         const m = d.data();
@@ -191,9 +198,9 @@
       });
 
       $('receita').textContent = fmtBRL(receita);
-      $('custo').textContent   = fmtBRL(custo);
-      $('lucro').textContent   = fmtBRL(receita - custo);
-      $('saldo-circ').textContent = fmtBRL(saldoCirc);
+      $('custo').textContent   = custo === null ? '—' : fmtBRL(custo);
+      $('lucro').textContent   = custo === null ? '—' : fmtBRL(receita - custo);
+      $('saldo-circ').textContent = saldoCirc === null ? '—' : fmtBRL(saldoCirc);
 
       const tblMais = $('tbl-mais');
       tblMais.innerHTML = '';
