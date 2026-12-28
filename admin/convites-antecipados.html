@@ -8,7 +8,6 @@
   <link rel="stylesheet" href="../css/style.css">
   <link rel="manifest" href="../manifest.json">
   <script src="/js/sw-register.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
     .resumo-box {
       display: grid;
@@ -105,7 +104,8 @@
       onSnapshot, query, where, writeBatch, serverTimestamp
     } from "../js/firebase-config.js";
     import { icon, renderIcons } from "../js/icons.js";
-    import { confirmarAsync } from "../js/ui.js";
+    import { confirmarAsync, toast } from "../js/ui.js";
+    import { carregarXLSX } from "../js/xlsx-loader.js";
 
     montarNav('convites-antecipados.html');
     renderIcons();
@@ -216,12 +216,23 @@
     }
 
     $('arquivo').onchange = async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
+      const entrada = e.target;
+      const file = entrada.files[0];
       const alerta = $('alerta-import');
+      // Limpa a lista anterior ANTES de qualquer await, senao daria pra
+      // confirmar o arquivo antigo enquanto o novo carrega (com a lista vazia
+      // o botao de confirmar nao faz nada).
+      importBuffer = [];
+      $('preview-box').classList.add('hidden');
       alerta.classList.add('hidden');
+      if (!file) return;
+      // Trocou de arquivo (ou cancelou) durante um await: ignora este resultado
+      const obsoleto = () => entrada.files[0] !== file;
       try {
+        const XLSX = await carregarXLSX();
+        if (obsoleto()) return;
         const buf = await file.arrayBuffer();
+        if (obsoleto()) return;
         const wb = XLSX.read(buf, { type: 'array' });
         const ws = wb.Sheets[wb.SheetNames[0]];
         const linhas = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
@@ -275,6 +286,7 @@
         // Resolve cada nome de família contra as famílias já cadastradas
         // (ou marca como nova, pra criar na confirmação).
         const familiasSnap = await getDocs(collection(db, 'familias'));
+        if (obsoleto()) return;
         const familiasPorNome = {};
         familiasSnap.docs.forEach(d => {
           familiasPorNome[normalizarNomeFamilia(d.data().nome)] = { id: d.id, nome: d.data().nome };
@@ -295,6 +307,8 @@
         importBuffer = itens;
         renderPreview(itens);
       } catch (err) {
+        if (obsoleto()) return;
+        entrada.value = ''; // permite escolher o mesmo arquivo de novo
         alerta.textContent = `Erro ao ler arquivo: ${err.message}`;
         alerta.className = 'alert alert-danger';
       }
@@ -428,18 +442,27 @@
       }
     };
 
-    $('btn-modelo').onclick = () => {
-      const dados = [
-        ['Família GEH', 'Nº convite', 'Nome convidado', 'Categoria', 'Pago'],
-        ['Silva',       '001',         'João da Silva',  'Adulto',   'sim'],
-        ['Silva',       '002',         'Maria Silva',    'Adulto',   'sim'],
-        ['Tanaka',      '003',         'Hiroshi Tanaka', 'Idoso',    'não'],
-        ['Tanaka',      '004',         'Yuki Tanaka',    'Criança',  'sim'],
-      ];
-      const ws = XLSX.utils.aoa_to_sheet(dados);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Convites');
-      XLSX.writeFile(wb, 'modelo-convites-antecipados.xlsx');
+    $('btn-modelo').onclick = async () => {
+      const btn = $('btn-modelo');
+      btn.disabled = true;
+      try {
+        const XLSX = await carregarXLSX();
+        const dados = [
+          ['Família GEH', 'Nº convite', 'Nome convidado', 'Categoria', 'Pago'],
+          ['Silva',       '001',         'João da Silva',  'Adulto',   'sim'],
+          ['Silva',       '002',         'Maria Silva',    'Adulto',   'sim'],
+          ['Tanaka',      '003',         'Hiroshi Tanaka', 'Idoso',    'não'],
+          ['Tanaka',      '004',         'Yuki Tanaka',    'Criança',  'sim'],
+        ];
+        const ws = XLSX.utils.aoa_to_sheet(dados);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Convites');
+        XLSX.writeFile(wb, 'modelo-convites-antecipados.xlsx');
+      } catch (err) {
+        toast(`Erro ao baixar modelo: ${err.message}`, { tipo: 'erro' });
+      } finally {
+        btn.disabled = false;
+      }
     };
 
     $('btn-limpar').onclick = async () => {

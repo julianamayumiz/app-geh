@@ -8,7 +8,6 @@
   <link rel="stylesheet" href="../css/style.css">
   <link rel="manifest" href="../manifest.json">
   <script src="/js/sw-register.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 <body>
   <main class="admin">
@@ -92,7 +91,8 @@
     import { fmtBRL, esc } from "../js/helpers.js";
     import { db, collection, doc, setDoc, getDoc, getDocs, deleteDoc, onSnapshot, writeBatch, runTransaction, serverTimestamp } from "../js/firebase-config.js";
     import { icon, renderIcons } from "../js/icons.js";
-    import { confirmarAsync } from "../js/ui.js";
+    import { confirmarAsync, toast } from "../js/ui.js";
+    import { carregarXLSX } from "../js/xlsx-loader.js";
     import { requireAuth } from "../js/auth-guard.js";
 
     montarNav('clientes.html');
@@ -257,11 +257,23 @@
     }
 
     $('arquivo-cred').onchange = async (ev) => {
-      const arq = ev.target.files[0];
-      if (!arq) return;
+      const entrada = ev.target;
+      const arq = entrada.files[0];
+      // Limpa a lista anterior ANTES de qualquer await: sem isso daria pra
+      // confirmar os creditos do arquivo antigo enquanto o novo carrega.
+      creditos = [];
+      $('preview-cred').classList.add('hidden');
+      $('btn-confirmar-cred').disabled = true;
       $('alerta-cred').classList.add('hidden');
+      if (!arq) return;
+      // Trocou de arquivo (ou cancelou) durante um await: ignora este resultado
+      const obsoleto = () => entrada.files[0] !== arq;
       try {
-        const wb = XLSX.read(await arq.arrayBuffer(), { type: 'array' });
+        const XLSX = await carregarXLSX();
+        if (obsoleto()) return;
+        const buf = await arq.arrayBuffer();
+        if (obsoleto()) return;
+        const wb = XLSX.read(buf, { type: 'array' });
         const linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
         const dados = linhas.slice(1).filter(l => l.some(c => String(c).trim() !== ''));
         if (dados.length === 0) throw new Error('Planilha vazia.');
@@ -284,6 +296,7 @@
         $('preview-cred').classList.remove('hidden');
         renderCred();
       } catch (err) {
+        if (obsoleto()) return;
         limparCred();
         mostrarCred(`Erro ao ler planilha: ${err.message}`, 'danger');
       }
@@ -291,15 +304,24 @@
 
     $('btn-cancelar-cred').onclick = () => { limparCred(); $('alerta-cred').classList.add('hidden'); };
 
-    $('btn-modelo-cred').onclick = () => {
-      const ws = XLSX.utils.aoa_to_sheet([
-        ['ID cliente', 'Valor', 'Motivo'],
-        ['GEH001', 50, 'Voucher antecipado'],
-        ['GEH002', 100, 'Voucher antecipado']
-      ]);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Creditos');
-      XLSX.writeFile(wb, 'modelo-creditos-saldo.xlsx');
+    $('btn-modelo-cred').onclick = async () => {
+      const btn = $('btn-modelo-cred');
+      btn.disabled = true;
+      try {
+        const XLSX = await carregarXLSX();
+        const ws = XLSX.utils.aoa_to_sheet([
+          ['ID cliente', 'Valor', 'Motivo'],
+          ['GEH001', 50, 'Voucher antecipado'],
+          ['GEH002', 100, 'Voucher antecipado']
+        ]);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Creditos');
+        XLSX.writeFile(wb, 'modelo-creditos-saldo.xlsx');
+      } catch (err) {
+        toast(`Erro ao baixar modelo: ${err.message}`, { tipo: 'erro' });
+      } finally {
+        btn.disabled = false;
+      }
     };
 
     $('btn-confirmar-cred').onclick = async () => {
