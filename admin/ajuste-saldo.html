@@ -240,7 +240,7 @@
       }
 
       try {
-        await runTransaction(db, async (tx) => {
+        const clienteFinal = await runTransaction(db, async (tx) => {
           const ref = doc(db, 'clientes', cliAlvo.id);
           const snap = await tx.get(ref);
           if (!snap.exists()) throw new Error('Cliente não existe mais.');
@@ -263,16 +263,18 @@
             adminNome: perfilAtual.nome || null,
             criadoEm: serverTimestamp()
           });
+
+          return { ...snap.data(), saldo: saldo + valor };
         });
 
         showAlerta(`Ajuste aplicado: ${sinal}${fmtBRL(valor)} em ${cliAlvo.id}.`, 'success');
         $('valor').value = '';
         $('motivo').value = '';
         $('preview').classList.add('hidden');
-        // Recarregar saldo exibido — só se o cliente exibido ainda é o do ajuste
+        // Atualiza o saldo exibido com o valor gravado na transação, sem reler
+        // o cliente — só se o cliente exibido ainda é o do ajuste
         if (clienteSelecionado && clienteSelecionado.id === cliAlvo.id) {
-          const re = await getDoc(doc(db, 'clientes', cliAlvo.id));
-          clienteSelecionado = { id: cliAlvo.id, ...re.data() };
+          clienteSelecionado = { id: cliAlvo.id, ...clienteFinal };
           $('cli-saldo').textContent = fmtBRL(clienteSelecionado.saldo || 0);
         }
       } catch (err) {
