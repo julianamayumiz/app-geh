@@ -172,7 +172,8 @@ export async function iniciarScanner({
     throw new Error('html5-qrcode não carregado');
   }
 
-  const scanner = new Html5Qrcode(elementId);
+  // So usamos QR: sem isso a lib tenta todos os formatos de codigo de barras a cada imagem.
+  const scanner = new Html5Qrcode(elementId, { formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE] });
   let scanAtivo = true;
   let parado = false;
   let reiniciando = false;
