@@ -313,6 +313,33 @@ async function main() {
     assertSucceeds(deleteDoc(doc(superDb, 'usuarios', UID_ADMIN)))
   );
 
+  await test('recepção PODE baixar o estoque da porta e gravar a venda na mesma transação', async () => {
+    await testEnv.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'eventos', 'evPorta'), {
+      nome: 'Evento Porta', status: 'ativo', categoriasIngresso: [{ id: 'cat1', nome: 'Adulto', precoPorta: 25, qtdPorta: 2 }],
+    }));
+    const evRef = doc(recepcaoDb, 'eventos', 'evPorta');
+    const vendaRef = doc(collection(recepcaoDb, 'vendas_porta'));
+    const vender = (preco) => runTransaction(recepcaoDb, async (tx) => {
+      const [evSnap, vendaSnap] = await Promise.all([tx.get(evRef), tx.get(vendaRef)]);
+      if (vendaSnap.exists()) return;
+      const [cat] = evSnap.data().categoriasIngresso;
+      tx.update(evRef, { categoriasIngresso: [{ ...cat, qtdPorta: cat.qtdPorta - 1 }] });
+      tx.set(vendaRef, {
+        eventoId: 'evPorta', categoriaId: 'cat1', categoriaNome: 'Adulto', preco, formaPagamento: 'pix',
+        nomeConvidado: 'Fulano', presente: true, checkInEm: serverTimestamp(), checkInPor: 'Recepção Teste', criadoEm: serverTimestamp(),
+      });
+    });
+    const estoque = async () => (await getDoc(evRef)).data().categoriasIngresso[0].qtdPorta;
+
+    // Venda recusada pelas rules (preço inválido) não pode baixar o estoque.
+    await assertFails(vender(0));
+    if (await estoque() !== 2) throw new Error('estoque baixou sem a venda ser gravada');
+    // Repetir com o mesmo ID não duplica a venda nem a baixa.
+    await assertSucceeds(vender(25));
+    await assertSucceeds(vender(25));
+    if (await estoque() !== 1) throw new Error('estoque deveria ter baixado exatamente 1');
+  });
+
   console.log('\n== eventos (P0 Fase 4: categoriasIngresso precisa ser lista) ==');
   await test('recepção PODE atualizar categoriasIngresso com uma lista', () =>
     assertSucceeds(updateDoc(doc(recepcaoDb, 'eventos', 'ev1'), {
