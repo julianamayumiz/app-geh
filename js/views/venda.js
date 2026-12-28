@@ -663,10 +663,10 @@ export async function montar(container, ctx) {
         const itensCarrinho = Array.from(carrinho.values());
         const prodRefs = itensCarrinho.map(({ produto }) => doc(db, 'produtos', produto.id));
 
-        // Firestore exige TODOS os reads antes de qualquer write
-        const clienteSnap = await tx.get(clienteRef);
-        const vendaSnap = await tx.get(vendaRef);
-        const prodSnaps = await Promise.all(prodRefs.map(r => tx.get(r)));
+        // Firestore exige TODOS os reads antes de qualquer write; em paralelo = 1 ida ao servidor
+        const [clienteSnap, vendaSnap, ...prodSnaps] = await Promise.all(
+          [clienteRef, vendaRef, ...prodRefs].map(r => tx.get(r))
+        );
 
         const saldoAtual = clienteSnap.data().saldo || 0;
 
