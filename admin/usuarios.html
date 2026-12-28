@@ -8,7 +8,6 @@
   <link rel="stylesheet" href="../css/style.css">
   <link rel="manifest" href="../manifest.json">
   <script src="/js/sw-register.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
     .user-row .badge {
       display: inline-block;
@@ -235,7 +234,8 @@
       createUserWithEmailAndPassword, signOut, sendPasswordResetEmail
     } from "../js/firebase-config.js";
     import { SUPER_ADMIN_EMAIL, requireAuth } from "../js/auth-guard.js";
-    import { confirmarAsync } from "../js/ui.js";
+    import { confirmarAsync, toast } from "../js/ui.js";
+    import { carregarXLSX } from "../js/xlsx-loader.js";
     import { esc } from "../js/helpers.js";
 
     montarNav('usuarios.html');
@@ -463,7 +463,8 @@
     }
 
     $('arquivo-lote').addEventListener('change', async (e) => {
-      const file = e.target.files[0];
+      const entrada = e.target;
+      const file = entrada.files[0];
       const alertaL = $('alerta-lote');
       const previewL = $('preview-lote');
 
@@ -471,18 +472,17 @@
       previewL.classList.add('hidden');
       $('resultado-lote').classList.add('hidden');
       linhasParaImportar = [];
+      $('btn-importar').disabled = true;
 
       if (!file) return;
 
-      if (typeof XLSX === 'undefined') {
-        alertaL.textContent = 'Biblioteca de leitura nao carregou. Verifique sua conexao e recarregue a pagina.';
-        alertaL.className = 'alert alert-danger';
-        alertaL.classList.remove('hidden');
-        return;
-      }
-
+      // Trocou de arquivo (ou cancelou) durante um await: ignora este resultado
+      const obsoleto = () => entrada.files[0] !== file;
       try {
+        const XLSX = await carregarXLSX();
+        if (obsoleto()) return;
         const buf = await file.arrayBuffer();
+        if (obsoleto()) return;
         const wb = XLSX.read(buf, { type: 'array' });
         const ws = wb.Sheets[wb.SheetNames[0]];
         const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
@@ -541,6 +541,8 @@
 
         previewL.classList.remove('hidden');
       } catch (err) {
+        if (obsoleto()) return;
+        entrada.value = ''; // permite escolher o mesmo arquivo de novo
         alertaL.textContent = err.message;
         alertaL.className = 'alert alert-danger';
         alertaL.classList.remove('hidden');
@@ -718,7 +720,8 @@
     }
 
     $('arquivo-google').addEventListener('change', async (e) => {
-      const file = e.target.files[0];
+      const entrada = e.target;
+      const file = entrada.files[0];
       const alertaGL  = $('alerta-google-lote');
       const previewGL = $('preview-google-lote');
 
@@ -726,17 +729,16 @@
       previewGL.classList.add('hidden');
       $('resultado-google-lote').classList.add('hidden');
       googleLinhasParaImportar = [];
+      $('btn-google-importar').disabled = true;
       if (!file) return;
 
-      if (typeof XLSX === 'undefined') {
-        alertaGL.textContent = 'Biblioteca nao carregou. Recarregue a pagina.';
-        alertaGL.className = 'alert alert-danger';
-        alertaGL.classList.remove('hidden');
-        return;
-      }
-
+      // Trocou de arquivo (ou cancelou) durante um await: ignora este resultado
+      const obsoleto = () => entrada.files[0] !== file;
       try {
+        const XLSX = await carregarXLSX();
+        if (obsoleto()) return;
         const buf = await file.arrayBuffer();
+        if (obsoleto()) return;
         const wb  = XLSX.read(buf, { type: 'array' });
         const ws  = wb.Sheets[wb.SheetNames[0]];
         const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
@@ -791,6 +793,8 @@
           : '';
         previewGL.classList.remove('hidden');
       } catch (err) {
+        if (obsoleto()) return;
+        entrada.value = ''; // permite escolher o mesmo arquivo de novo
         alertaGL.textContent = err.message;
         alertaGL.className = 'alert alert-danger';
         alertaGL.classList.remove('hidden');
@@ -846,30 +850,48 @@
       res.classList.remove('hidden');
     };
 
-    $('btn-modelo-google').onclick = () => {
-      const dados = [
-        ['nome', 'email', 'papel'],
-        ['Maria da Silva', 'maria@gmail.com', 'operador'],
-        ['Joao Santos', 'joao@grupohokkaido.org', 'caixa'],
-        ['Ana Lima', 'ana@gmail.com', 'recepcao'],
-      ];
-      const ws = XLSX.utils.aoa_to_sheet(dados);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Convites Google');
-      XLSX.writeFile(wb, 'modelo-convites-google.xlsx');
+    $('btn-modelo-google').onclick = async () => {
+      const btn = $('btn-modelo-google');
+      btn.disabled = true;
+      try {
+        const XLSX = await carregarXLSX();
+        const dados = [
+          ['nome', 'email', 'papel'],
+          ['Maria da Silva', 'maria@gmail.com', 'operador'],
+          ['Joao Santos', 'joao@grupohokkaido.org', 'caixa'],
+          ['Ana Lima', 'ana@gmail.com', 'recepcao'],
+        ];
+        const ws = XLSX.utils.aoa_to_sheet(dados);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Convites Google');
+        XLSX.writeFile(wb, 'modelo-convites-google.xlsx');
+      } catch (err) {
+        toast(`Erro ao baixar modelo: ${err.message}`, { tipo: 'erro' });
+      } finally {
+        btn.disabled = false;
+      }
     };
 
-    $('btn-modelo-usuarios').onclick = () => {
-      const dados = [
-        ['nome', 'email', 'senha', 'papel'],
-        ['Maria da Silva', 'maria@grupohokkaido.org', 'geh2026', 'operador'],
-        ['Joao Santos', 'joao@grupohokkaido.org', 'geh2026', 'caixa'],
-        ['Ana Lima', 'ana@grupohokkaido.org', 'geh2026', 'recepcao'],
-      ];
-      const ws = XLSX.utils.aoa_to_sheet(dados);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Usuarios');
-      XLSX.writeFile(wb, 'modelo-usuarios.xlsx');
+    $('btn-modelo-usuarios').onclick = async () => {
+      const btn = $('btn-modelo-usuarios');
+      btn.disabled = true;
+      try {
+        const XLSX = await carregarXLSX();
+        const dados = [
+          ['nome', 'email', 'senha', 'papel'],
+          ['Maria da Silva', 'maria@grupohokkaido.org', 'geh2026', 'operador'],
+          ['Joao Santos', 'joao@grupohokkaido.org', 'geh2026', 'caixa'],
+          ['Ana Lima', 'ana@grupohokkaido.org', 'geh2026', 'recepcao'],
+        ];
+        const ws = XLSX.utils.aoa_to_sheet(dados);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Usuarios');
+        XLSX.writeFile(wb, 'modelo-usuarios.xlsx');
+      } catch (err) {
+        toast(`Erro ao baixar modelo: ${err.message}`, { tipo: 'erro' });
+      } finally {
+        btn.disabled = false;
+      }
     };
     window.addEventListener('pagehide', () => { unsub1(); unsub2(); });
   </script>
