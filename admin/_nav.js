@@ -80,7 +80,7 @@ export function montarNav(paginaAtiva = '') {
   const nav = `
     <header class="header">
       <button id="btn-menu" class="back" title="Menu" aria-label="Abrir menu">${icon('menu', { size: 22 })}</button>
-      <img src="../assets/logo.png" alt="GEH" onerror="this.style.display='none'">
+      <img src="../assets/logo-256.png" alt="GEH" onerror="this.style.display='none'">
       <h1>Admin GEH</h1>
       <button id="btn-tema" class="back" title="Alternar tema" aria-label="Alternar tema"></button>
       <button id="btn-logout" class="back" title="Sair" aria-label="Sair">${icon('power', { size: 22 })}</button>
