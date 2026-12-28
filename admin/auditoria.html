@@ -364,10 +364,12 @@
 
     // ---- carregar eventos ----
     async function carregarEventos() {
-      const ativoSnap = await getDoc(doc(db, 'config', 'eventoAtivo'));
+      const [ativoSnap, snap] = await Promise.all([
+        getDoc(doc(db, 'config', 'eventoAtivo')),
+        getDocs(collection(db, 'eventos'))
+      ]);
       const ativoId = ativoSnap.exists() ? ativoSnap.data().id : null;
 
-      const snap = await getDocs(collection(db, 'eventos'));
       const eventos = [];
       snap.forEach(d => eventos.push({ id: d.id, ...d.data() }));
       // Ordena por data desc se houver, senao por nome
