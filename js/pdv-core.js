@@ -331,6 +331,10 @@ export async function iniciarPdv(cfg) {
 
     await desmontarView();
     if (meu !== renderSeq) return;
+    // Cada view tem o proprio no: se a pessoa sair antes de ela terminar de
+    // carregar, o que chegar atrasado nao escreve nem apaga nada na tela nova.
+    const alvo = document.createElement('div');
+    el.conteudo.replaceChildren(alvo);
     try {
       const mod = await loader();
       if (meu !== renderSeq) return;
@@ -349,13 +353,14 @@ export async function iniciarPdv(cfg) {
           .then(s => s.exists() ? s.data() : null)
           .catch(e => { console.warn('[pdv] falha ao ler eventoAtivo:', e); return null; }),
         setTitulo: (t) => { el.titulo.textContent = t; },
-        escanear: (titulo) => escanearParaView(titulo)
+        escanear: (titulo) => meu === renderSeq ? escanearParaView(titulo) : Promise.resolve(null)
       };
-      const v = await mod.montar(el.conteudo, ctx);
-      if (meu !== renderSeq) { await v?.desmontar?.(); el.conteudo.replaceChildren(); return; }
+      const v = await mod.montar(alvo, ctx);
+      if (meu !== renderSeq) { await v?.desmontar?.(); alvo.remove(); return; }
       viewAtual = { nome: rota.nome, desmontar: v?.desmontar };
     } catch (err) {
       console.error('[pdv] erro ao montar view:', err);
+      if (meu !== renderSeq) { alvo.remove(); return; }   // a pessoa ja saiu desta tela
       voltarParaScan();
       avisoScan('Erro ao abrir a tela. Tente de novo.', 'danger', 0);
     }
